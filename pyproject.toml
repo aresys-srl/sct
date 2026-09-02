@@ -20,6 +20,7 @@ dependencies = [
     "perseo-perturbations>=1.0.0,<2",
     "perseo-core>=1.0.0,<2",
     "rich-click>=1.9.8",
+    "xcube-geodb>=1.1.1"
 ]
 dynamic = ["version"]
 classifiers = [

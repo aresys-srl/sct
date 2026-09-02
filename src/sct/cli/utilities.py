@@ -15,7 +15,10 @@ from perseo_perturbations.atmospheric.ionosphere import IonosphericAnalysisCente
 from perseo_perturbations.atmospheric.troposphere import TroposphericGRIDResolution
 
 from sct.cli import common
-from sct.io.point_target_manager import convert_rosamond_file_to_compliant_csv, read_geojson_point_targets_file
+from sct.io.point_target_manager import (
+    convert_rosamond_file_to_compliant_csv,
+    convert_sarcalnet_geojson_to_compliant_csv,
+)
 from sct.web_scraping.cddis_downloader import InvalidCDDISRequest
 from sct.web_scraping.ionosphere_tec_map_downloader import download_ionospheric_tec_maps
 from sct.web_scraping.troposphere_maps_downloader import download_tropospheric_products
@@ -219,7 +222,7 @@ def convert_sarcalnet_json_to_csv(
         )
 
     typer.echo("Converting SARCalNet survey target locations dataset to SCT .csv compliant format...")
-    survey_data = read_geojson_point_targets_file(surveys=source, product_date=acq_date)
+    survey_data = convert_sarcalnet_geojson_to_compliant_csv(surveys=source, product_date=acq_date)
     outfile = output_directory.joinpath("survey_point_target.csv")
     survey_data.to_csv(outfile, index=False)
     typer.echo(f"Output file can be found here {outfile}.")
