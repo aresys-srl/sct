@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime
+from itertools import zip_longest
 from pathlib import Path
 from typing import Annotated
 
@@ -30,11 +31,18 @@ from sct.web_scraping.sarcalnet import (
 
 console = Console()
 
+SARCALNET_SITES_TITLE = "SARCalNet Calibration Sites"
+SITE_COLUMN_MIN_WIDTH = 28
+COLUMN_SPACER_WIDTH = 3
+MIN_TWO_COLUMN_WIDTH = 90
+
 sarcalnet_app = typer.Typer(
     name="sarcalnet",
     help="Query the SARCalNet calibration database.",
     context_settings={"help_option_names": ["-h", "--help"]},
 )
+
+SarcalNetGroups = list[tuple[str, list[tuple[str, str]]]]
 
 SiteIdArgument = Annotated[
     str,
@@ -51,6 +59,15 @@ SurveyDateOption = Annotated[
         "-d",
         formats=["%Y-%m-%d", "%Y-%m-%dT%H:%M:%S"],
         help="Return the latest survey on or before this date/time. Example: 2025-06-01",
+    ),
+]
+
+SingleColumnOption = Annotated[
+    bool,
+    typer.Option(
+        "--single-column",
+        "-sc",
+        help="Render the calibration sites list in a single vertical column.",
     ),
 ]
 
@@ -72,8 +89,108 @@ def _get_client():
     return get_client(client_id=client_id, client_secret=client_secret)
 
 
+def _group_sites_by_country(sites: pd.DataFrame) -> SarcalNetGroups:
+    """Group calibration sites by country, preserving the database ordering."""
+    groups: SarcalNetGroups = []
+
+    for _, site in sites.iterrows():
+        country = str(site["country"]) if pd.notna(site["country"]) else "Unknown"
+
+        if not groups or groups[-1][0] != country:
+            groups.append((country, []))
+
+        groups[-1][1].append((str(site["site_name"]), str(site["short_site_id"])))
+
+    return groups
+
+
+def _split_groups_balanced(groups: SarcalNetGroups) -> tuple[SarcalNetGroups, SarcalNetGroups]:
+    """Split country groups in two halves at the boundary closest to half the sites."""
+    if len(groups) < 2:
+        return groups, []
+
+    total_sites = sum(len(items) for _, items in groups)
+    best_index = 1
+    best_delta: int | None = None
+    left_sites = 0
+
+    for index, (_, items) in enumerate(groups[:-1], start=1):
+        left_sites += len(items)
+        delta = abs(2 * left_sites - total_sites)
+        if best_delta is None or delta < best_delta:
+            best_delta = delta
+            best_index = index
+
+    return groups[:best_index], groups[best_index:]
+
+
+def _block_rows(groups: SarcalNetGroups) -> list[tuple[str, str]]:
+    """Render country groups as (site, ID) table rows with headings and separators."""
+    rows: list[tuple[str, str]] = []
+
+    for group_index, (country, items) in enumerate(groups):
+        if group_index:
+            rows.append(("", ""))
+
+        rows.append((f"[bold cyan]{country}[/bold cyan]", ""))
+        rows.extend((f"    {name}", site_id) for name, site_id in items)
+
+    return rows
+
+
+def _build_sites_table(groups: SarcalNetGroups, *, two_columns: bool) -> Table:
+    """Build the calibration sites table, optionally splitting it in two blocks."""
+    table = Table(
+        title=SARCALNET_SITES_TITLE,
+        title_style="bold cyan",
+        show_header=True,
+        header_style="bold",
+        box=None,
+        padding=(0, 1),
+    )
+
+    table.add_column(
+        "Site",
+        style="white",
+        min_width=SITE_COLUMN_MIN_WIDTH,
+    )
+
+    table.add_column(
+        "ID",
+        style="bold green",
+        no_wrap=True,
+    )
+
+    if not two_columns or len(groups) < 2:
+        for row in _block_rows(groups):
+            table.add_row(*row)
+
+        return table
+
+    left_groups, right_groups = _split_groups_balanced(groups)
+    left_rows = _block_rows(left_groups)
+    right_rows = _block_rows(right_groups)
+
+    table.add_column("", width=COLUMN_SPACER_WIDTH)
+    table.add_column(
+        "Site",
+        style="white",
+        min_width=SITE_COLUMN_MIN_WIDTH,
+    )
+    table.add_column(
+        "ID",
+        style="bold green",
+        no_wrap=True,
+    )
+
+    for left_row, right_row in zip_longest(left_rows, right_rows, fillvalue=("", "")):
+        table.add_row(*left_row, "", *right_row)
+
+    return table
+
+
 @sarcalnet_app.command("sites")
-def list_sites() -> None:
+def list_sites(single_column: SingleColumnOption = False) -> None:
     """List all SARCalNet calibration sites grouped by country."""
     client = _get_client()
 
@@ -87,50 +204,10 @@ def list_sites() -> None:
         console.print("[yellow]No calibration sites found.[/yellow]")
         raise typer.Exit()
 
-    table = Table(
-        title="SARCalNet Calibration Sites",
-        title_style="bold cyan",
-        show_header=True,
-        header_style="bold",
-        box=None,
-        padding=(0, 1),
-    )
+    groups = _group_sites_by_country(sites)
+    two_columns = not single_column and console.width >= MIN_TWO_COLUMN_WIDTH
 
-    table.add_column(
-        "Site",
-        style="white",
-        min_width=35,
-    )
-
-    table.add_column(
-        "ID",
-        style="bold green",
-        no_wrap=True,
-    )
-
-    current_country = None
-
-    for _, site in sites.iterrows():
-        country = str(site["country"]) if pd.notna(site["country"]) else "Unknown"
-
-        # country separator
-        if country != current_country:
-            if current_country is not None:
-                table.add_row("", "")
-
-            table.add_row(
-                f"[bold cyan]{country}[/bold cyan]",
-                "",
-            )
-
-            current_country = country
-
-        table.add_row(
-            f"    {site['site_name']}",
-            str(site["short_site_id"]),
-        )
-
-    console.print(table)
+    console.print(_build_sites_table(groups, two_columns=two_columns))
 
 
 @sarcalnet_app.command("survey")

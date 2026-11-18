@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import pandas as pd
+from rich.console import Console
 from typer.testing import CliRunner
 
 from sct.cli import sarcalnet as sarcalnet_cli
@@ -53,6 +54,17 @@ def _survey_frames() -> dict[str, pd.DataFrame]:
     }
 
 
+def _many_sites_frame() -> pd.DataFrame:
+    countries = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"]
+    return pd.DataFrame(
+        {
+            "short_site_id": [f"S{index}" for index in range(1, 13)],
+            "site_name": [f"Site {index}" for index in range(1, 13)],
+            "country": [country for country in countries for _ in range(2)],
+        }
+    )
+
+
 def test_sites(monkeypatch):
     """Calibration sites are listed grouped by country."""
     client = FakeClient({"calibration_sites": _sites_frame()})
@@ -65,6 +77,72 @@ def test_sites(monkeypatch):
     assert "Australia" in result.output
     assert "Aus B" in result.output
     assert "AUSB" in result.output
+
+
+def test_group_sites_by_country():
+    """Sites are grouped by country preserving the fetched ordering."""
+    groups = sarcalnet_cli._group_sites_by_country(_many_sites_frame())
+
+    assert [country for country, _ in groups] == ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"]
+    assert groups[0][1] == [("Site 1", "S1"), ("Site 2", "S2")]
+
+
+def test_split_groups_balanced():
+    """Groups are split at the country boundary closest to half the sites."""
+    groups = sarcalnet_cli._group_sites_by_country(_many_sites_frame())
+
+    left, right = sarcalnet_cli._split_groups_balanced(groups)
+
+    assert sum(len(items) for _, items in left) == 6
+    assert sum(len(items) for _, items in right) == 6
+    assert [country for country, _ in left] == ["Alpha", "Beta", "Gamma"]
+    assert [country for country, _ in right] == ["Delta", "Epsilon", "Zeta"]
+
+
+def test_split_groups_balanced_single_group():
+    """A single country group is never split."""
+    groups = [("Alpha", [("Site 1", "S1")])]
+
+    left, right = sarcalnet_cli._split_groups_balanced(groups)
+
+    assert left == groups
+    assert right == []
+
+
+def test_build_sites_table_single_group_stays_single_block():
+    """A single country group is rendered as a single block even when two columns are requested."""
+    groups = sarcalnet_cli._group_sites_by_country(_sites_frame())
+
+    table = sarcalnet_cli._build_sites_table(groups, two_columns=True)
+
+    assert len(table.columns) == 2
+
+
+def test_sites_two_columns(monkeypatch):
+    """Wide terminals render the sites table in two blocks."""
+    monkeypatch.setattr(sarcalnet_cli, "console", Console(width=140))
+    client = FakeClient({"calibration_sites": _many_sites_frame()})
+    monkeypatch.setattr(sarcalnet_cli, "_get_client", lambda: client)
+
+    result = cli_runner.invoke(sarcalnet_cli.sarcalnet_app, ["sites"])
+
+    assert result.exit_code == 0
+    assert result.output.count("Site") >= 2
+    assert "Site 12" in result.output
+
+
+def test_sites_single_column_flag(monkeypatch):
+    """The --single-column flag keeps the vertical layout."""
+    monkeypatch.setattr(sarcalnet_cli, "console", Console(width=140))
+    client = FakeClient({"calibration_sites": _many_sites_frame()})
+    monkeypatch.setattr(sarcalnet_cli, "_get_client", lambda: client)
+
+    two_columns = cli_runner.invoke(sarcalnet_cli.sarcalnet_app, ["sites"])
+    single_column = cli_runner.invoke(sarcalnet_cli.sarcalnet_app, ["sites", "--single-column"])
+
+    assert single_column.exit_code == 0
+    assert "Site 12" in single_column.output
+    assert len(single_column.output.splitlines()) > len(two_columns.output.splitlines())
 
 
 def test_sites_empty(monkeypatch):
