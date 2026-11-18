@@ -6,6 +6,7 @@ tags:
     - ionosphere
     - troposphere
     - rosamond
+    - sarcalnet
     - download
 ---
 
@@ -38,6 +39,29 @@ sct auxiliary sarcalnet-survey-converter -s <survey.json> [-d <product_acq_date>
 
 The product acquisition date can be provided to select the closest survey available, otherwise the latest survey is
 selected.
+
+## Query the SARCalNet Calibration Database
+
+The SARCalNet calibration database can be queried directly from SCT. Access requires a client ID and client secret,
+which can be supplied through the `SARCALNET_CLIENT_ID` and `SARCALNET_CLIENT_SECRET` environment variables or entered
+interactively when prompted.
+
+List all calibration sites grouped by country:
+
+```bash title="SARCalNet Calibration Sites"
+sct auxiliary sarcalnet sites
+```
+
+Retrieve the latest survey for a calibration site and convert it to a SCT compliant Point Target .csv file:
+
+```bash title="SARCalNet Site Survey"
+sct auxiliary sarcalnet survey <site_id> [-d <reference_date>] [-out <output_dir>]
+```
+
+The site short ID is required, e.g. `AUSB` or `OKLA`. When the reference date is provided, the latest survey on or
+before that date is selected; otherwise the latest available survey is used. The output file is named
+`<site_name>_targets_<survey_date>.csv` and is saved in the output directory (`-out`), defaulting to the current
+working directory.
 
 ## Download of Ionospheric TEC Maps
 

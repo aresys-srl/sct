@@ -15,6 +15,7 @@ from perseo_perturbations.atmospheric.ionosphere import IonosphericAnalysisCente
 from perseo_perturbations.atmospheric.troposphere import TroposphericGRIDResolution
 
 from sct.cli import common
+from sct.cli.sarcalnet import sarcalnet_app
 from sct.io.point_target_manager import (
     convert_rosamond_file_to_compliant_csv,
     convert_sarcalnet_geojson_to_compliant_csv,
@@ -24,6 +25,7 @@ from sct.web_scraping.ionosphere_tec_map_downloader import download_ionospheric_
 from sct.web_scraping.troposphere_maps_downloader import download_tropospheric_products
 
 utilities_app = typer.Typer(help="SCT Auxiliary CLI tools.")
+utilities_app.add_typer(sarcalnet_app, name="sarcalnet")
 
 DateOption = Annotated[
     datetime,

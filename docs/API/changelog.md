@@ -8,6 +8,13 @@ tags:
 
 # Changelog
 
+## Unreleased
+
+**Additional Features**
+
+- Added SARCalNet calibration database query support through the `sct auxiliary sarcalnet` CLI group (`sites` and `survey` commands).
+- Added `sct.web_scraping.sarcalnet` module for SARCalNet database access and survey retrieval.
+
 ## v3.2.2
 
 **Bug Fixing**
