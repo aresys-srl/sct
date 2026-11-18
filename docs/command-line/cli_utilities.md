@@ -52,6 +52,9 @@ List all calibration sites grouped by country:
 sct auxiliary sarcalnet sites
 ```
 
+On wide terminals the list is rendered in two side-by-side blocks, split at the country boundary closest to half the
+list. Use `--single-column/-sc` to force the vertical list layout.
+
 Retrieve the latest survey for a calibration site and convert it to a SCT compliant Point Target .csv file:
 
 ```bash title="SARCalNet Site Survey"
