@@ -34,10 +34,14 @@ from typing import Any, Callable
 
 import click
 from rich_click import RichGroup
+from rich_click.rich_panel import RichCommandPanel
 
 from sct import __version__ as VERSION
 
 ANALYSIS_ENTRY_POINT_GROUP = "sct.analyses"
+
+UTILITIES_PANEL = "Utilities"
+ANALYSES_PANEL = "Analyses"
 
 
 class _DeferredCommand(click.Command):
@@ -77,6 +81,7 @@ class _LazySubcommand:
 
     loader: Callable[[], click.Command]
     short_help: str
+    panel: str = ANALYSES_PANEL
 
     def load(self, name: str = "") -> click.Command:
         """Return a ``_DeferredCommand`` wrapping the real loader.
@@ -131,14 +136,17 @@ def _build_lazy_subcommands() -> dict[str, _LazySubcommand]:
         "auxiliary": _LazySubcommand(
             _fixed_loader("sct.cli.utilities", "utilities_app", "auxiliary"),
             "SCT auxiliary CLI tools.",
+            panel=UTILITIES_PANEL,
         ),
         "testing": _LazySubcommand(
             _fixed_loader("sct.testing.cli", "testing_app", "testing"),
             "SCT testing interface.",
+            panel=UTILITIES_PANEL,
         ),
         "info": _LazySubcommand(
             _fixed_loader("sct.cli.info", "info_app", "info"),
             "Display SCT info about analyses, plugins and dependencies.",
+            panel=UTILITIES_PANEL,
         ),
     }
 
@@ -179,6 +187,24 @@ class LazyGroup(RichGroup):
     def __init__(self, *args, lazy_subcommands: dict[str, _LazySubcommand] | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self.lazy_subcommands = lazy_subcommands or {}
+        self._add_command_panels()
+
+    def _add_command_panels(self) -> None:
+        """Group lazy subcommands into dedicated help panels.
+
+        Utility commands (auxiliary, testing and info) are listed first,
+        followed by the analysis plugin commands. Any unknown panel name is
+        appended afterwards, preserving its order of first appearance.
+        """
+        panel_order = [UTILITIES_PANEL, ANALYSES_PANEL]
+        panel_order.extend(
+            dict.fromkeys(sub.panel for sub in self.lazy_subcommands.values() if sub.panel not in panel_order)
+        )
+
+        for panel_name in panel_order:
+            names = sorted(name for name, sub in self.lazy_subcommands.items() if sub.panel == panel_name)
+            if names:
+                self.add_panel(RichCommandPanel(panel_name, commands=names))
 
     def invoke(self, ctx: click.Context) -> Any:
         """
