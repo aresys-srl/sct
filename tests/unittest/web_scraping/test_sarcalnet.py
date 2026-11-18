@@ -20,7 +20,7 @@ class FakeClient:
         self.responses = responses or {}
         self.calls: list[tuple[str, dict]] = []
 
-    def get_collection_pg(self, collection: str, **kwargs) -> pd.DataFrame:
+    def get_collection(self, collection: str, **kwargs) -> pd.DataFrame:
         self.calls.append((collection, kwargs))
         return self.responses.get(collection, pd.DataFrame()).copy()
 
@@ -77,7 +77,7 @@ def test_get_client_missing_credentials(monkeypatch):
 
 
 def test_get_calibration_sites():
-    """Calibration sites are queried with the expected collection parameters."""
+    """Calibration sites are queried with the expected PostgREST query."""
     sites = pd.DataFrame(
         {
             "short_site_id": ["AUSB", "OKLA"],
@@ -92,8 +92,7 @@ def test_get_calibration_sites():
     assert len(result) == 2
     collection, kwargs = client.calls[0]
     assert collection == "calibration_sites"
-    assert kwargs["select"] == "short_site_id,site_name,country"
-    assert kwargs["order"] == "country ASC,site_name ASC"
+    assert kwargs["query"] == "select=short_site_id,site_name,country&order=country.asc,site_name.asc"
     assert kwargs["database"] == sarcalnet.SARCALNET_DATABASE
 
 
@@ -112,8 +111,8 @@ def test_get_calibration_site():
 
     assert site["site_name"] == "Aus B"
     _, kwargs = client.calls[0]
-    assert kwargs["where"] == "short_site_id = 'AUSB'"
-    assert kwargs["limit"] == 1
+    assert "short_site_id=eq.AUSB" in kwargs["query"]
+    assert "limit=1" in kwargs["query"]
 
 
 def test_get_calibration_site_unknown():
@@ -146,11 +145,12 @@ def test_get_latest_site_survey():
     assert result.loc[result["target_id"] == "A", "survey_date"].iloc[0] == pd.Timestamp("2023-01-01")
     assert result.loc[result["target_id"] == "B", "survey_date"].iloc[0] == pd.Timestamp("2021-01-01")
     _, kwargs = client.calls[1]
-    assert kwargs["where"] == "target_id IN ('A', 'B')"
+    assert "target_id=in.(A,B)" in kwargs["query"]
+    assert "order=survey_date.desc" in kwargs["query"]
 
 
 def test_get_latest_site_survey_before_date():
-    """The reference date is added as an SQL filter."""
+    """The reference date is added as a PostgREST filter."""
     targets = pd.DataFrame({"target_id": ["A"]})
     surveys = pd.DataFrame(
         {
@@ -168,7 +168,15 @@ def test_get_latest_site_survey_before_date():
     sarcalnet.get_latest_site_survey(client, "AUSB", before=datetime(2024, 1, 1))
 
     _, kwargs = client.calls[1]
-    assert "survey_date <= '2024-01-01T00:00:00'" in kwargs["where"]
+    assert "survey_date=lte.2024-01-01T00:00:00" in kwargs["query"]
+
+
+def test_postgrest_literal_quotes_reserved_values():
+    """Values containing PostgREST reserved characters are quoted and escaped."""
+    assert sarcalnet._postgrest_literal("AUSB") == "AUSB"
+    assert sarcalnet._postgrest_literal("A,B") == '"A,B"'
+    assert sarcalnet._postgrest_literal('A"B') == '"A\\"B"'
+    assert sarcalnet._postgrest_in(["A", "B,C"]) == 'in.(A,"B,C")'
 
 
 def test_get_latest_site_survey_no_targets():

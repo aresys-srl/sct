@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -54,9 +55,52 @@ class UnknownSARCalNetSite(SARCalNetError):
     """The requested SARCalNet calibration site does not exist."""
 
 
-def _sql_string(value: str) -> str:
-    """Return the given value as an escaped SQL string literal."""
-    return "'" + value.replace("'", "''") + "'"
+def _postgrest_literal(value: str) -> str:
+    """Return the given value as a PostgREST filter literal.
+
+    Values containing PostgREST reserved characters are double quoted, as required by
+    the ``in.(...)`` syntax.
+    """
+    if any(char in value for char in ',()"'):
+        return '"' + value.replace('"', '\\"') + '"'
+
+    return value
+
+
+def _postgrest_in(values: Sequence[str]) -> str:
+    """Return the given values as a PostgREST ``in.(...)`` filter operator."""
+    return "in.(" + ",".join(_postgrest_literal(value) for value in values) + ")"
+
+
+def _query_collection(
+    client: GeoDBClient,
+    collection: str,
+    *,
+    select: str,
+    filters: Sequence[str] = (),
+    order: str | None = None,
+    limit: int | None = None,
+) -> pd.DataFrame:
+    """Query a SARCalNet collection through the PostgREST interface.
+
+    ``GeoDBClient.get_collection_pg`` is deliberately not used here: it checks the
+    availability of the remote stored procedure by downloading the whole (several MB)
+    PostgREST OpenAPI document for every new client instance, which takes minutes on
+    slow connections while the query itself takes a few seconds.
+    """
+    query = [f"select={select}", *filters]
+
+    if order:
+        query.append(f"order={order}")
+
+    if limit:
+        query.append(f"limit={limit}")
+
+    return client.get_collection(
+        collection,
+        query="&".join(query),
+        database=SARCALNET_DATABASE,
+    )
 
 
 def _resolve_credentials(client_id: str | None, client_secret: str | None) -> tuple[str, str]:
@@ -142,11 +186,11 @@ def get_calibration_sites(client: GeoDBClient) -> pd.DataFrame:
     pd.DataFrame
         calibration sites with ``short_site_id``, ``site_name`` and ``country`` columns
     """
-    return client.get_collection_pg(
+    return _query_collection(
+        client,
         "calibration_sites",
         select="short_site_id,site_name,country",
-        order="country ASC,site_name ASC",
-        database=SARCALNET_DATABASE,
+        order="country.asc,site_name.asc",
     )
 
 
@@ -172,12 +216,12 @@ def get_calibration_site(client: GeoDBClient, site_id: str) -> pd.Series:
     """
     site_id = site_id.upper()
 
-    sites = client.get_collection_pg(
+    sites = _query_collection(
+        client,
         "calibration_sites",
         select="short_site_id,site_name,country,primary_sensor,primary_target_type_id",
-        where=f"short_site_id = {_sql_string(site_id)}",
+        filters=[f"short_site_id=eq.{_postgrest_literal(site_id)}"],
         limit=1,
-        database=SARCALNET_DATABASE,
     )
 
     if sites.empty:
@@ -201,11 +245,11 @@ def get_site_targets(client: GeoDBClient, site_id: str) -> pd.DataFrame:
     pd.DataFrame
         calibration targets with a ``target_id`` column
     """
-    return client.get_collection_pg(
+    return _query_collection(
+        client,
         "calibration_targets",
         select="target_id",
-        where=f"short_site_id = {_sql_string(site_id.upper())}",
-        database=SARCALNET_DATABASE,
+        filters=[f"short_site_id=eq.{_postgrest_literal(site_id.upper())}"],
     )
 
 
@@ -236,18 +280,17 @@ def get_latest_site_survey(
         return pd.DataFrame()
 
     target_ids = targets["target_id"].dropna().astype(str).tolist()
-    target_list = ", ".join(_sql_string(target_id) for target_id in target_ids)
 
-    where = f"target_id IN ({target_list})"
+    filters = [f"target_id={_postgrest_in(target_ids)}"]
     if before is not None:
-        where += f" AND survey_date <= {_sql_string(before.isoformat())}"
+        filters.append(f"survey_date=lte.{before.isoformat()}")
 
-    surveys = client.get_collection_pg(
+    surveys = _query_collection(
+        client,
         "calibration_surveys",
         select=_SITE_SURVEY_COLUMNS,
-        where=where,
-        order="survey_date DESC",
-        database=SARCALNET_DATABASE,
+        filters=filters,
+        order="survey_date.desc",
     )
 
     if surveys.empty:

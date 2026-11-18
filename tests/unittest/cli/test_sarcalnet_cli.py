@@ -21,7 +21,7 @@ class FakeClient:
         self.responses = responses or {}
         self.calls: list[tuple[str, dict]] = []
 
-    def get_collection_pg(self, collection: str, **kwargs) -> pd.DataFrame:
+    def get_collection(self, collection: str, **kwargs) -> pd.DataFrame:
         self.calls.append((collection, kwargs))
         return self.responses.get(collection, pd.DataFrame()).copy()
 
