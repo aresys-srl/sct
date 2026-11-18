@@ -12,6 +12,7 @@ from sct.io.point_target_manager import (
     UnsupportedPointTargetSource,
     convert_df_to_nominal_point_target,
     convert_rosamond_file_to_compliant_csv,
+    convert_sarcalnet_db_query_to_compliant_csv,
     extract_point_target_data_from_source,
     read_csv_point_targets_file,
 )
@@ -139,3 +140,26 @@ def test_convert_rosamond_file_to_compliant_csv_from_dataframe():
     assert "x_coord_m" in result.columns
     assert "y_coord_m" in result.columns
     assert "z_coord_m" in result.columns
+
+
+def test_convert_sarcalnet_db_query_to_compliant_csv():
+    data = pd.DataFrame(
+        {
+            "target_id": ["B", "A"],
+            "lon": [130.0, 131.0],
+            "lat": [-30.0, -31.0],
+            "elevation": [500.0, 600.0],
+            "azimuth_angle": [0.0, 10.0],
+            "boresight_angle": [35.0, 36.0],
+            "survey_date": pd.to_datetime(["2024-05-02", "2024-05-01"]),
+        }
+    )
+
+    result = convert_sarcalnet_db_query_to_compliant_csv(data, "Site Name")
+
+    assert list(result["target_name"]) == ["A", "B"]
+    assert (result["description"] == "Site Name").all()
+    assert (result["target_type"] == "CR").all()
+    assert (result["plate"].isna()).all()
+    assert result["measurement_date"].iloc[0].isoformat().startswith("2024-05-01")
+    assert result[["x_coord_m", "y_coord_m", "z_coord_m"]].notna().all().all()

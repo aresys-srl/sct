@@ -248,7 +248,7 @@ def convert_sarcalnet_db_query_to_compliant_csv(data: pd.DataFrame, site_name: s
     """
     df = pd.read_csv(csv_template)
     rows = [dict.fromkeys(df.columns) for _ in range(len(data))]
-    for pt_id, pt in data.iterrows():
+    for pt_id, (_, pt) in enumerate(data.iterrows()):
         rows[pt_id]["target_name"] = pt["target_id"]
         rows[pt_id]["longitude_deg"] = pt["lon"]
         rows[pt_id]["latitude_deg"] = pt["lat"]
