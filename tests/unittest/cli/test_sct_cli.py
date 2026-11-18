@@ -23,6 +23,14 @@ def test_display_help():
     assert result.exit_code == 0
 
 
+def test_display_help_command_panels():
+    """Utilities and analyses must be rendered in separate help panels."""
+    result = cli_runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    assert "Utilities" in result.output
+    assert "Analyses" in result.output
+
+
 def test_display_version():
     """Display version"""
     result = cli_runner.invoke(app, ["--version"])
