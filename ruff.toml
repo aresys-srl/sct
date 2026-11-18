@@ -1,5 +1,5 @@
 include = ["src/**/*.py", "tests/**/*.py", "tools/**/*.py", "pyproject.toml", "ruff.toml"]
-required-version = ">=0.16.3"
+required-version = ">=0.17.4"
 
 line-length = 120
 output-format = "grouped"
