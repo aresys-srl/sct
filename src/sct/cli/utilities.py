@@ -7,20 +7,34 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
+import click
 import typer
 from perseo_core.timing import PreciseDateTime
 from perseo_perturbations.atmospheric.ionosphere import IonosphericAnalysisCenters
 from perseo_perturbations.atmospheric.troposphere import TroposphericGRIDResolution
+from rich_click import RichGroup
+from rich_click.rich_panel import RichCommandPanel
+from typer.main import get_command
 
 from sct.cli import common
-from sct.io.point_target_manager import convert_rosamond_file_to_compliant_csv, read_geojson_point_targets_file
+from sct.cli._typer_bridge import invoke_with_typer_bridge
+from sct.cli.sarcalnet import sarcalnet_app
+from sct.io.point_target_manager import convert_rosamond_file_to_compliant_csv
 from sct.web_scraping.cddis_downloader import InvalidCDDISRequest
 from sct.web_scraping.ionosphere_tec_map_downloader import download_ionospheric_tec_maps
 from sct.web_scraping.troposphere_maps_downloader import download_tropospheric_products
 
-utilities_app = typer.Typer(help="SCT Auxiliary CLI tools.")
+CALIBRATION_SITES_PANEL = "Calibration Sites"
+ATMOSPHERIC_PRODUCTS_PANEL = "Atmospheric Products"
+
+# Staging apps: commands are declared here and then lifted into the rich help group
+# below, so that they can be listed in dedicated panels.
+_calibration_sites_app = typer.Typer(add_completion=False)
+_atmospheric_products_app = typer.Typer(add_completion=False)
+
+_calibration_sites_app.add_typer(sarcalnet_app, name="sarcalnet")
 
 DateOption = Annotated[
     datetime,
@@ -29,15 +43,6 @@ DateOption = Annotated[
         "--date",
         "-d",
         help='Reference date in "%Y-%m-%d %H:%M:%S" format',
-    ),
-]
-
-ProductDateOption = Annotated[
-    datetime | None,
-    typer.Option(
-        "--date",
-        "-d",
-        help='Product acquisition date in "%Y-%m-%d %H:%M:%S" format',
     ),
 ]
 
@@ -52,20 +57,6 @@ RosamondSourceOption = Annotated[
         file_okay=True,
         resolve_path=True,
         help="Path to the downloaded Rosamond dataset .csv",
-    ),
-]
-
-SARCalNetSourceOption = Annotated[
-    Path,
-    typer.Option(
-        ...,
-        "--source",
-        "-s",
-        exists=True,
-        dir_okay=False,
-        file_okay=True,
-        resolve_path=True,
-        help="Path to the downloaded SARCalNet survey .json",
     ),
 ]
 
@@ -100,7 +91,7 @@ ResolutionOption = Annotated[
 ]
 
 
-@utilities_app.command("rosamond-pt-converter")
+@_calibration_sites_app.command("rosamond-pt-converter")
 def convert_rosamond_csv(
     source: RosamondSourceOption,
     date: DateOption,
@@ -126,7 +117,7 @@ def convert_rosamond_csv(
     typer.echo(f"Output file can be found here {outfile}.")
 
 
-@utilities_app.command("iono-downloader")
+@_atmospheric_products_app.command("iono-downloader")
 def download_ionex_tec_maps(
     date: DateOption,
     analysis_center: AnalysisCenterOption,
@@ -136,9 +127,9 @@ def download_ionex_tec_maps(
     """Download IONEX TEC maps from NASA/CDDIS archive."""
     try:
         center = IonosphericAnalysisCenters[analysis_center.upper()]
-    except KeyError:
+    except KeyError as err:
         typer.echo("Wrong center name. Check the --help section to see available analysis centers")
-        utilities_app.Abort()
+        raise typer.Abort() from err
 
     typer.echo("Downloading IONEX TEC maps from NASA/CDDIS archive...")
     acq_date = PreciseDateTime.from_numeric_datetime(
@@ -157,12 +148,12 @@ def download_ionex_tec_maps(
             output_dir=output_directory,
         )
         typer.echo(f"Output file can be found here {outfile}.")
-    except InvalidCDDISRequest:
+    except InvalidCDDISRequest as err:
         typer.echo("ERROR: Invalid Request. Invalid e-mail or file requested does not exist.")
-        utilities_app.Abort()
+        raise typer.Abort() from err
 
 
-@utilities_app.command("tropo-downloader")
+@_atmospheric_products_app.command("tropo-downloader")
 def download_tropospheric_vmf3_maps(
     date: DateOption,
     resolution: ResolutionOption,
@@ -172,9 +163,9 @@ def download_tropospheric_vmf3_maps(
 
     try:
         grid_res = TroposphericGRIDResolution[resolution.upper()]
-    except KeyError:
+    except KeyError as err:
         typer.echo("Wrong grid resolution. Check the --help section to see available resolutions")
-        utilities_app.Abort()
+        raise typer.Abort() from err
 
     typer.echo("Downloading VMF3 tropospheric products...")
     acq_date = PreciseDateTime.from_numeric_datetime(
@@ -196,30 +187,50 @@ def download_tropospheric_vmf3_maps(
         typer.echo(str(file))
 
 
-@utilities_app.command("sarcalnet-survey-converter")
-def convert_sarcalnet_json_to_csv(
-    source: SARCalNetSourceOption,
-    product_date: ProductDateOption = None,
-    output_directory: common.OutputDirectoryOption = None,
-) -> None:
-    """Convert downloaded SARCalNet survey .json file to SCT compliant .csv file. Product date can be provided to select
-    the closest survey available, otherwise the latest survey is selected."""
-    if output_directory is None:
-        output_directory = source.parent
+class UtilitiesGroup(RichGroup):
+    """Auxiliary command group rendering its commands in dedicated help panels."""
 
-    acq_date = None
-    if product_date is not None:
-        acq_date = PreciseDateTime.from_numeric_datetime(
-            product_date.year,
-            product_date.month,
-            product_date.day,
-            product_date.hour,
-            product_date.minute,
-            product_date.second,
-        )
+    def invoke(self, ctx: click.Context) -> Any:
+        """Invoke the group, bridging typer's vendored click exceptions."""
+        return invoke_with_typer_bridge(lambda: super(UtilitiesGroup, self).invoke(ctx))
 
-    typer.echo("Converting SARCalNet survey target locations dataset to SCT .csv compliant format...")
-    survey_data = read_geojson_point_targets_file(surveys=source, product_date=acq_date)
-    outfile = output_directory.joinpath("survey_point_target.csv")
-    survey_data.to_csv(outfile, index=False)
-    typer.echo(f"Output file can be found here {outfile}.")
+
+def _commands_of(app: typer.Typer) -> dict[str, click.Command]:
+    """Return the click commands registered in a staging typer app.
+
+    Typer converts an app holding a single command into that command instead of a
+    group, so both cases are handled.
+    """
+    converted = get_command(app)
+
+    commands = getattr(converted, "commands", None)
+    if commands is None:
+        return {converted.name: converted}
+
+    return dict(commands)
+
+
+def _build_utilities_app() -> UtilitiesGroup:
+    """Build the auxiliary command group with its help panels."""
+    app = UtilitiesGroup(
+        name="auxiliary",
+        help="SCT Auxiliary CLI tools.",
+        context_settings={"help_option_names": ["-h", "--help"]},
+    )
+
+    for panel_name, typer_app in (
+        (CALIBRATION_SITES_PANEL, _calibration_sites_app),
+        (ATMOSPHERIC_PRODUCTS_PANEL, _atmospheric_products_app),
+    ):
+        commands = _commands_of(typer_app)
+        names = sorted(commands)
+
+        for name in names:
+            app.add_command(commands[name])
+
+        app.add_panel(RichCommandPanel(panel_name, commands=names))
+
+    return app
+
+
+utilities_app = _build_utilities_app()

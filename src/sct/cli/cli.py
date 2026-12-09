@@ -34,10 +34,15 @@ from typing import Any, Callable
 
 import click
 from rich_click import RichGroup
+from rich_click.rich_panel import RichCommandPanel
 
 from sct import __version__ as VERSION
+from sct.cli._typer_bridge import invoke_with_typer_bridge
 
 ANALYSIS_ENTRY_POINT_GROUP = "sct.analyses"
+
+UTILITIES_PANEL = "Utilities"
+ANALYSES_PANEL = "Analyses"
 
 
 class _DeferredCommand(click.Command):
@@ -77,6 +82,7 @@ class _LazySubcommand:
 
     loader: Callable[[], click.Command]
     short_help: str
+    panel: str = ANALYSES_PANEL
 
     def load(self, name: str = "") -> click.Command:
         """Return a ``_DeferredCommand`` wrapping the real loader.
@@ -95,9 +101,16 @@ def _typer_to_click(cli_obj, name: str) -> click.Command:
     ``click.Group`` subclass (for lazy loading).  This bridge converts the Typer
     object into a ``click.Command`` via ``typer.main.get_command()`` so it can
     be registered as a subcommand of the click root group.
+
+    ``click.Group`` instances are returned as-is so that groups built directly with
+    rich-click (e.g. the auxiliary help panels) can be plugged into the lazy loader.
     """
     import typer
     from typer.main import get_command
+
+    if isinstance(cli_obj, click.Group):
+        cli_obj.name = name
+        return cli_obj
 
     if isinstance(cli_obj, typer.Typer):
         command = get_command(cli_obj)
@@ -131,14 +144,17 @@ def _build_lazy_subcommands() -> dict[str, _LazySubcommand]:
         "auxiliary": _LazySubcommand(
             _fixed_loader("sct.cli.utilities", "utilities_app", "auxiliary"),
             "SCT auxiliary CLI tools.",
+            panel=UTILITIES_PANEL,
         ),
         "testing": _LazySubcommand(
             _fixed_loader("sct.testing.cli", "testing_app", "testing"),
             "SCT testing interface.",
+            panel=UTILITIES_PANEL,
         ),
         "info": _LazySubcommand(
             _fixed_loader("sct.cli.info", "info_app", "info"),
             "Display SCT info about analyses, plugins and dependencies.",
+            panel=UTILITIES_PANEL,
         ),
     }
 
@@ -179,28 +195,33 @@ class LazyGroup(RichGroup):
     def __init__(self, *args, lazy_subcommands: dict[str, _LazySubcommand] | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self.lazy_subcommands = lazy_subcommands or {}
+        self._add_command_panels()
+
+    def _add_command_panels(self) -> None:
+        """Group lazy subcommands into dedicated help panels.
+
+        Utility commands (auxiliary, testing and info) are listed first,
+        followed by the analysis plugin commands. Any unknown panel name is
+        appended afterwards, preserving its order of first appearance.
+        """
+        panel_order = [UTILITIES_PANEL, ANALYSES_PANEL]
+        panel_order.extend(
+            dict.fromkeys(sub.panel for sub in self.lazy_subcommands.values() if sub.panel not in panel_order)
+        )
+
+        for panel_name in panel_order:
+            names = sorted(name for name, sub in self.lazy_subcommands.items() if sub.panel == panel_name)
+            if names:
+                self.add_panel(RichCommandPanel(panel_name, commands=names))
 
     def invoke(self, ctx: click.Context) -> Any:
-        """
+        """Invoke the group, bridging typer's vendored click exceptions.
+
         ``typer`` vendors its own copy of ``click`` internals (``typer._click``),
         so its ``Exit`` and ``ClickException`` classes are distinct from
         ``click.exceptions.Exit`` / ``click.exceptions.ClickException``.
-        ``LazyGroup.invoke`` catches the Typer variants and re-raises them as the
-        corresponding click types so that ``Command.main()`` handles them correctly
-        in both CLI and test usage.
         """
-        from typer._click.exceptions import (
-            ClickException as TyperClickException,
-        )
-        from typer.exceptions import Exit as TyperExit
-
-        try:
-            return super().invoke(ctx)
-        except TyperExit as exc:
-            raise click.exceptions.Exit(exc.exit_code) from exc
-        except TyperClickException as exc:
-            exc.show()
-            raise SystemExit(exc.exit_code) from exc
+        return invoke_with_typer_bridge(lambda: super(LazyGroup, self).invoke(ctx))
 
     def list_commands(self, ctx: click.Context) -> list[str]:
         return sorted(set(super().list_commands(ctx)) | set(self.lazy_subcommands))

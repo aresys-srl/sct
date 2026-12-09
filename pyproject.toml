@@ -20,6 +20,7 @@ dependencies = [
     "perseo-perturbations>=1.0.0,<2",
     "perseo-core>=1.0.0,<2",
     "rich-click>=1.9.8",
+    "xcube-geodb>=1.1.1"
 ]
 dynamic = ["version"]
 classifiers = [
@@ -57,7 +58,7 @@ analyses = [
 ]
 web = ["requests"]
 graphs = ["matplotlib>=3.5", "perseo-quality[graphs]>=1.0.0"]
-dev = ["ruff", "pylint"]
+dev = ["ruff>=0.17.4", "pylint"]
 test = ["pytest>8.0.0", "pytest-cov>7.0.0", "pytest-mock>3.15.0"]
 localtesting = ["sct_aresys_reader>=1.0.1", "sct_sentinel1_reader>=1.0.1"]
 doc = ["zensical", "mkdocstrings-python"]

@@ -34,6 +34,8 @@ def test_lazy_subcommand_help():
     """A lazy-loaded typer subcommand must exit cleanly on --help."""
     result = cli_runner.invoke(app, ["auxiliary", "--help"])
     assert result.exit_code == 0
+    assert "Calibration Sites" in result.output
+    assert "Atmospheric Products" in result.output
 
 
 def test_info_command():

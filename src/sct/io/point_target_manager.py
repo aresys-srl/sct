@@ -71,62 +71,6 @@ def read_csv_point_targets_file(source: Path) -> pd.DataFrame:
     return df
 
 
-def read_geojson_point_targets_file(surveys: Path, product_date: PreciseDateTime | None = None) -> pd.DataFrame:
-    """Reading the input .geojson file containing Point Target locations and info and converting it to Pandas DataFrame.
-
-    Parameters
-    ----------
-    surveys : Path
-        path to the surveys .json file
-    product_date : PreciseDateTime | None
-        product acquisition date, this date is needed to select the proper survey data in case several surveys are
-        available, if None, the latest survey is selected, by default None
-
-    Returns
-    -------
-    pd.DataFrame
-        Point Targets DataFrame
-    """
-    with open(surveys, "r") as f_in:
-        survey_data = json.load(f_in)
-    survey_data = survey_data["features"]
-    df = pd.read_csv(csv_template)
-    rows = [dict.fromkeys(df.columns) for _ in range(len(survey_data))]
-    for pt_id, pt in enumerate(survey_data):
-        pt = survey_data[pt_id]
-        date = [int(d) for d in pt["properties"]["survey_date"].split("-")]
-        rows[pt_id]["target_name"] = pt["properties"]["target_id"]
-        rows[pt_id]["longitude_deg"] = pt["properties"]["lat"]
-        rows[pt_id]["latitude_deg"] = pt["properties"]["lon"]
-        rows[pt_id]["altitude_m"] = pt["properties"]["elevation"]
-        rows[pt_id]["target_type"] = "CR"
-        rows[pt_id]["description"] = pt["properties"]["site_name"]
-        rows[pt_id]["corner_azimuth_deg"] = pt["properties"]["azimuth_angle"]
-        rows[pt_id]["corner_elevation_deg"] = pt["properties"]["boresight_angle"]
-        rows[pt_id]["measurement_date"] = PreciseDateTime.from_numeric_datetime(
-            year=date[0], month=date[1], day=date[2]
-        )
-        rows[pt_id]["validity_start_date"] = rows[pt_id]["measurement_date"]
-        rows[pt_id]["validity_stop_date"] = PreciseDateTime.from_numeric_datetime(year=2099, month=12, day=31)
-
-    df = pd.DataFrame(rows)
-
-    xyz = llh2xyz(coordinates=df[["longitude_deg", "latitude_deg", "altitude_m"]].to_numpy(dtype=float), radians=False)
-    df["x_coord_m"] = xyz[:, 0]
-    df["y_coord_m"] = xyz[:, 1]
-    df["z_coord_m"] = xyz[:, 2]
-
-    if product_date is not None:
-        # taking the latest measurement date before the product date
-        df = df.loc[df["measurement_date"] <= product_date]
-        df = df.loc[df.groupby("target_name")["measurement_date"].idxmax()]
-    else:
-        # taking the latest measurement date
-        df = df.loc[df.groupby("target_name")["measurement_date"].idxmax()]
-
-    return df.sort_values("target_name").reset_index(drop=True)
-
-
 def convert_df_to_nominal_point_target(data_df: pd.DataFrame) -> list[PointTarget]:
     """Convert dataframe to dictionary of NominalPointTarget values.
 
@@ -225,3 +169,111 @@ def convert_rosamond_file_to_compliant_csv(
     out_df["validity_stop_date"] = measurement_date + 24 * 3600  # a day after
 
     return out_df
+
+
+def convert_sarcalnet_geojson_to_compliant_csv(
+    surveys: Path, product_date: PreciseDateTime | None = None
+) -> pd.DataFrame:
+    """Reading the SARCalNet survey .geojson file containing Point Target locations and info and converting it to a
+    Pandas DataFrame compliant with the SCT input .csv format.
+
+    Parameters
+    ----------
+    surveys : Path
+        path to the surveys .json file
+    product_date : PreciseDateTime | None
+        product acquisition date, this date is needed to select the proper survey data in case several surveys are
+        available, if None, the latest survey is selected, by default None
+
+    Returns
+    -------
+    pd.DataFrame
+        Point Targets DataFrame
+    """
+    with open(surveys, "r") as f_in:
+        survey_data = json.load(f_in)
+    survey_data = survey_data["features"]
+    df = pd.read_csv(csv_template)
+    rows = [dict.fromkeys(df.columns) for _ in range(len(survey_data))]
+    for pt_id, pt in enumerate(survey_data):
+        pt = survey_data[pt_id]
+        date = [int(d) for d in pt["properties"]["survey_date"].split("-")]
+        rows[pt_id]["target_name"] = pt["properties"]["target_id"]
+        rows[pt_id]["longitude_deg"] = pt["properties"]["lon"]
+        rows[pt_id]["latitude_deg"] = pt["properties"]["lat"]
+        rows[pt_id]["altitude_m"] = pt["properties"]["elevation"]
+        rows[pt_id]["target_type"] = "CR"
+        rows[pt_id]["description"] = pt["properties"]["site_name"]
+        rows[pt_id]["corner_azimuth_deg"] = pt["properties"]["azimuth_angle"]
+        rows[pt_id]["corner_elevation_deg"] = pt["properties"]["boresight_angle"]
+        rows[pt_id]["measurement_date"] = PreciseDateTime.from_numeric_datetime(
+            year=date[0], month=date[1], day=date[2]
+        )
+        rows[pt_id]["validity_start_date"] = rows[pt_id]["measurement_date"]
+        rows[pt_id]["validity_stop_date"] = PreciseDateTime.from_numeric_datetime(year=2099, month=12, day=31)
+
+    df = pd.DataFrame(rows)
+
+    xyz = llh2xyz(
+        coordinates=df[["latitude_deg", "longitude_deg", "altitude_m"]].to_numpy(dtype=float),
+        radians=False,
+    )
+    df["x_coord_m"] = xyz[:, 0]
+    df["y_coord_m"] = xyz[:, 1]
+    df["z_coord_m"] = xyz[:, 2]
+
+    if product_date is not None:
+        # taking the latest measurement date before the product date
+        df = df.loc[df["measurement_date"] <= product_date]
+        df = df.loc[df.groupby("target_name")["measurement_date"].idxmax()]
+    else:
+        # taking the latest measurement date
+        df = df.loc[df.groupby("target_name")["measurement_date"].idxmax()]
+
+    return df.sort_values("target_name").reset_index(drop=True)
+
+
+def convert_sarcalnet_db_query_to_compliant_csv(data: pd.DataFrame, site_name: str) -> pd.DataFrame:
+    """Converting the SARCalNet calibration targets queried from DB for a given calibration site to a Pandas DataFrame
+    compliant with the SCT input .csv format.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        Pandas DataFrame containing the SARCalNet calibration targets queried from DB for a given calibration site
+    site_name : str
+        name of the SARCalNet calibration site
+
+    Returns
+    -------
+    pd.DataFrame
+        Point Targets DataFrame compliant with the SCT input .csv format
+    """
+    df = pd.read_csv(csv_template)
+    rows = [dict.fromkeys(df.columns) for _ in range(len(data))]
+    for pt_id, (_, pt) in enumerate(data.iterrows()):
+        rows[pt_id]["target_name"] = pt["target_id"]
+        rows[pt_id]["longitude_deg"] = pt["lon"]
+        rows[pt_id]["latitude_deg"] = pt["lat"]
+        rows[pt_id]["altitude_m"] = pt["elevation"]
+        rows[pt_id]["target_type"] = "CR"
+        rows[pt_id]["description"] = site_name
+        rows[pt_id]["corner_azimuth_deg"] = pt["azimuth_angle"]
+        rows[pt_id]["corner_elevation_deg"] = pt["boresight_angle"]
+        rows[pt_id]["measurement_date"] = PreciseDateTime.from_numeric_datetime(
+            year=pt["survey_date"].year, month=pt["survey_date"].month, day=pt["survey_date"].day
+        )
+        rows[pt_id]["validity_start_date"] = rows[pt_id]["measurement_date"]
+        rows[pt_id]["validity_stop_date"] = PreciseDateTime.from_numeric_datetime(year=2099, month=12, day=31)
+
+    df = pd.DataFrame(rows)
+
+    xyz = llh2xyz(
+        coordinates=df[["latitude_deg", "longitude_deg", "altitude_m"]].to_numpy(dtype=float),
+        radians=False,
+    )
+    df["x_coord_m"] = xyz[:, 0]
+    df["y_coord_m"] = xyz[:, 1]
+    df["z_coord_m"] = xyz[:, 2]
+
+    return df.sort_values("target_name").reset_index(drop=True)
