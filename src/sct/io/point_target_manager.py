@@ -214,7 +214,10 @@ def convert_sarcalnet_geojson_to_compliant_csv(
 
     df = pd.DataFrame(rows)
 
-    xyz = llh2xyz(coordinates=df[["longitude_deg", "latitude_deg", "altitude_m"]].to_numpy(dtype=float))
+    xyz = llh2xyz(
+        coordinates=df[["latitude_deg", "longitude_deg", "altitude_m"]].to_numpy(dtype=float),
+        radians=False,
+    )
     df["x_coord_m"] = xyz[:, 0]
     df["y_coord_m"] = xyz[:, 1]
     df["z_coord_m"] = xyz[:, 2]
@@ -265,7 +268,10 @@ def convert_sarcalnet_db_query_to_compliant_csv(data: pd.DataFrame, site_name: s
 
     df = pd.DataFrame(rows)
 
-    xyz = llh2xyz(coordinates=df[["longitude_deg", "latitude_deg", "altitude_m"]].to_numpy(dtype=float))
+    xyz = llh2xyz(
+        coordinates=df[["latitude_deg", "longitude_deg", "altitude_m"]].to_numpy(dtype=float),
+        radians=False,
+    )
     df["x_coord_m"] = xyz[:, 0]
     df["y_coord_m"] = xyz[:, 1]
     df["z_coord_m"] = xyz[:, 2]

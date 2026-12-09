@@ -162,4 +162,4 @@ def test_convert_sarcalnet_db_query_to_compliant_csv():
     assert (result["target_type"] == "CR").all()
     assert (result["plate"].isna()).all()
     assert result["measurement_date"].iloc[0].isoformat().startswith("2024-05-01")
-    assert result[["x_coord_m", "y_coord_m", "z_coord_m"]].notna().all().all()
+    assert np.isfinite(result[["x_coord_m", "y_coord_m", "z_coord_m"]].to_numpy(dtype=float)).all()

@@ -192,7 +192,6 @@ jobs:
       - name: Run integration tests
         run: sct testing -r ./tests/integration_tests/test_registry.json -out ./test_output --cli
 
-
   build:
     runs-on: ubuntu-latest
     container:
