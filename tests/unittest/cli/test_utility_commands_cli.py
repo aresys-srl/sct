@@ -5,11 +5,39 @@
 
 from pathlib import Path
 
-from typer.testing import CliRunner
+from click.testing import CliRunner
 
 from sct.cli.utilities import utilities_app
 
 cli_runner = CliRunner()
+
+
+def test_auxiliary_help_panels():
+    """Auxiliary commands are listed under dedicated help panels."""
+    result = cli_runner.invoke(utilities_app, ["--help"])
+
+    assert result.exit_code == 0
+    assert "Calibration Sites" in result.output
+    assert "Atmospheric Products" in result.output
+    assert "rosamond-pt-converter" in result.output
+    assert "sarcalnet" in result.output
+    assert "iono-downloader" in result.output
+    assert "tropo-downloader" in result.output
+
+
+def test_auxiliary_help_short_flag():
+    """The -h shortcut is supported."""
+    result = cli_runner.invoke(utilities_app, ["-h"])
+
+    assert result.exit_code == 0
+    assert "Calibration Sites" in result.output
+
+
+def test_sarcalnet_survey_converter_moved():
+    """The former sarcalnet-survey-converter command is no longer available."""
+    result = cli_runner.invoke(utilities_app, ["sarcalnet-survey-converter", "--help"])
+
+    assert result.exit_code == 2
 
 
 def test_download_vmf3(tmp_path):

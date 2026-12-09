@@ -13,12 +13,16 @@ from typing import Annotated
 
 import pandas as pd
 import typer
+from perseo_core.timing import PreciseDateTime
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
 from sct.cli import common
-from sct.io.point_target_manager import convert_sarcalnet_db_query_to_compliant_csv
+from sct.io.point_target_manager import (
+    convert_sarcalnet_db_query_to_compliant_csv,
+    convert_sarcalnet_geojson_to_compliant_csv,
+)
 from sct.web_scraping.sarcalnet import (
     SARCALNET_CLIENT_ID_ENV,
     SARCALNET_CLIENT_SECRET_ENV,
@@ -59,6 +63,29 @@ SurveyDateOption = Annotated[
         "-d",
         formats=["%Y-%m-%d", "%Y-%m-%dT%H:%M:%S"],
         help="Return the latest survey on or before this date/time. Example: 2025-06-01",
+    ),
+]
+
+SurveySourceOption = Annotated[
+    Path,
+    typer.Option(
+        ...,
+        "--source",
+        "-s",
+        exists=True,
+        dir_okay=False,
+        file_okay=True,
+        resolve_path=True,
+        help="Path to the downloaded SARCalNet survey .json",
+    ),
+]
+
+ProductDateOption = Annotated[
+    datetime | None,
+    typer.Option(
+        "--date",
+        "-d",
+        help='Product acquisition date in "%Y-%m-%d %H:%M:%S" format',
     ),
 ]
 
@@ -267,3 +294,35 @@ def get_site_survey(
         index=False,
     )
     console.print(f"Survey data saved to {filename}")
+
+
+@sarcalnet_app.command("convert")
+def convert_survey(
+    source: SurveySourceOption,
+    product_date: ProductDateOption = None,
+    output_directory: common.OutputDirectoryOption = None,
+) -> None:
+    """Convert a downloaded SARCalNet survey .json file to a SCT compliant .csv file.
+
+    The product date can be provided to select the closest survey available, otherwise
+    the latest survey is selected.
+    """
+    if output_directory is None:
+        output_directory = source.parent
+
+    acq_date = None
+    if product_date is not None:
+        acq_date = PreciseDateTime.from_numeric_datetime(
+            product_date.year,
+            product_date.month,
+            product_date.day,
+            product_date.hour,
+            product_date.minute,
+            product_date.second,
+        )
+
+    typer.echo("Converting SARCalNet survey target locations dataset to SCT .csv compliant format...")
+    survey_data = convert_sarcalnet_geojson_to_compliant_csv(surveys=source, product_date=acq_date)
+    outfile = output_directory.joinpath("survey_point_target.csv")
+    survey_data.to_csv(outfile, index=False)
+    typer.echo(f"Output file can be found here {outfile}.")

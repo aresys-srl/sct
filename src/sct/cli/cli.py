@@ -37,6 +37,7 @@ from rich_click import RichGroup
 from rich_click.rich_panel import RichCommandPanel
 
 from sct import __version__ as VERSION
+from sct.cli._typer_bridge import invoke_with_typer_bridge
 
 ANALYSIS_ENTRY_POINT_GROUP = "sct.analyses"
 
@@ -100,9 +101,16 @@ def _typer_to_click(cli_obj, name: str) -> click.Command:
     ``click.Group`` subclass (for lazy loading).  This bridge converts the Typer
     object into a ``click.Command`` via ``typer.main.get_command()`` so it can
     be registered as a subcommand of the click root group.
+
+    ``click.Group`` instances are returned as-is so that groups built directly with
+    rich-click (e.g. the auxiliary help panels) can be plugged into the lazy loader.
     """
     import typer
     from typer.main import get_command
+
+    if isinstance(cli_obj, click.Group):
+        cli_obj.name = name
+        return cli_obj
 
     if isinstance(cli_obj, typer.Typer):
         command = get_command(cli_obj)
@@ -207,26 +215,13 @@ class LazyGroup(RichGroup):
                 self.add_panel(RichCommandPanel(panel_name, commands=names))
 
     def invoke(self, ctx: click.Context) -> Any:
-        """
+        """Invoke the group, bridging typer's vendored click exceptions.
+
         ``typer`` vendors its own copy of ``click`` internals (``typer._click``),
         so its ``Exit`` and ``ClickException`` classes are distinct from
         ``click.exceptions.Exit`` / ``click.exceptions.ClickException``.
-        ``LazyGroup.invoke`` catches the Typer variants and re-raises them as the
-        corresponding click types so that ``Command.main()`` handles them correctly
-        in both CLI and test usage.
         """
-        from typer._click.exceptions import (
-            ClickException as TyperClickException,
-        )
-        from typer.exceptions import Exit as TyperExit
-
-        try:
-            return super().invoke(ctx)
-        except TyperExit as exc:
-            raise click.exceptions.Exit(exc.exit_code) from exc
-        except TyperClickException as exc:
-            exc.show()
-            raise SystemExit(exc.exit_code) from exc
+        return invoke_with_typer_bridge(lambda: super(LazyGroup, self).invoke(ctx))
 
     def list_commands(self, ctx: click.Context) -> list[str]:
         return sorted(set(super().list_commands(ctx)) | set(self.lazy_subcommands))

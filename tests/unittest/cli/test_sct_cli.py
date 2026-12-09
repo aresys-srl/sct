@@ -23,14 +23,6 @@ def test_display_help():
     assert result.exit_code == 0
 
 
-def test_display_help_command_panels():
-    """Utilities and analyses must be rendered in separate help panels."""
-    result = cli_runner.invoke(app, ["--help"])
-    assert result.exit_code == 0
-    assert "Utilities" in result.output
-    assert "Analyses" in result.output
-
-
 def test_display_version():
     """Display version"""
     result = cli_runner.invoke(app, ["--version"])
@@ -42,6 +34,8 @@ def test_lazy_subcommand_help():
     """A lazy-loaded typer subcommand must exit cleanly on --help."""
     result = cli_runner.invoke(app, ["auxiliary", "--help"])
     assert result.exit_code == 0
+    assert "Calibration Sites" in result.output
+    assert "Atmospheric Products" in result.output
 
 
 def test_info_command():

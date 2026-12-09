@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import json
+
+import numpy as np
 import pandas as pd
 from rich.console import Console
 from typer.testing import CliRunner
@@ -199,4 +202,65 @@ def test_survey_writes_compliant_csv(monkeypatch, tmp_path):
     assert saved.loc[0, "target_name"] == "PT1"
     assert saved.loc[0, "description"] == "Aus B"
     assert saved.loc[0, "target_type"] == "CR"
-    assert not pd.isna(saved.loc[0, "x_coord_m"])
+    assert np.isfinite(saved.loc[0, ["x_coord_m", "y_coord_m", "z_coord_m"]].to_numpy(dtype=float)).all()
+
+
+def _write_survey_json(path) -> None:
+    payload = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [130.0, -30.0]},
+                "properties": {
+                    "target_id": "PT1",
+                    "site_name": "Surat Basin",
+                    "survey_date": "2024-05-01",
+                    "lon": 130.0,
+                    "lat": -30.0,
+                    "elevation": 500.0,
+                    "azimuth_angle": 0.0,
+                    "boresight_angle": 35.0,
+                },
+            }
+        ],
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_convert_writes_compliant_csv(tmp_path):
+    """A downloaded SARCalNet survey .json is converted next to the source file."""
+    source = tmp_path.joinpath("survey.json")
+    _write_survey_json(source)
+
+    result = cli_runner.invoke(sarcalnet_cli.sarcalnet_app, ["convert", "-s", str(source)])
+
+    assert result.exit_code == 0
+    output_file = tmp_path.joinpath("survey_point_target.csv")
+    assert output_file.exists()
+
+    saved = pd.read_csv(output_file)
+    assert len(saved) == 1
+    assert saved.loc[0, "target_name"] == "PT1"
+    assert saved.loc[0, "description"] == "Surat Basin"
+    assert saved.loc[0, "target_type"] == "CR"
+
+
+def test_convert_with_product_date(tmp_path):
+    """The product date selects the latest survey on or before it."""
+    source = tmp_path.joinpath("survey.json")
+    _write_survey_json(source)
+    output_dir = tmp_path.joinpath("output")
+    output_dir.mkdir()
+
+    result = cli_runner.invoke(
+        sarcalnet_cli.sarcalnet_app,
+        ["convert", "-s", str(source), "-d", "2024-06-01 00:00:00", "-out", str(output_dir)],
+    )
+
+    assert result.exit_code == 0
+    assert output_dir.joinpath("survey_point_target.csv").exists()
+
+    saved = pd.read_csv(output_dir.joinpath("survey_point_target.csv"))
+    assert len(saved) == 1
+    assert saved.loc[0, "target_name"] == "PT1"

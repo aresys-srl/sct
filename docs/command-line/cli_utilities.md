@@ -12,14 +12,18 @@ tags:
 
 # CLI Auxiliary Utilities
 
-Auxiliary CLI utilities have been added to perform secondary tasks that can be useful to the user. The list of available
-commands can be accessed by calling:
+Auxiliary CLI utilities have been added to perform secondary tasks that can be useful to the user. The available
+commands are listed in two sections, _Calibration Sites_ and _Atmospheric Products_, and can be accessed by calling:
 
 ```bash title="Auxiliary CLI Utilities"
 sct auxiliary --help/-h
 ```
 
-## Convert Rosamond Point Target Dataset
+## Calibration Sites
+
+Utilities dealing with calibration sites and their point targets.
+
+### Convert Rosamond Point Target Dataset
 
 This utility let the user convert a Rosamond Point Target dataset as downloaded from their site into a SCT compliant
 Point Target .csv file.
@@ -28,19 +32,7 @@ Point Target .csv file.
 sct auxiliary rosamond-pt-converter -s <rosamond_dataset> -d <date> -out <output_dir>
 ```
 
-## Convert SARCalNet Calibration Site Survey .json
-
-This utility let the user convert a Calibration Site .json survey dataset downloaded from SARCalNet into a SCT compliant
-Point Target .csv file.
-
-```bash title="SARCalNet survey .json Converter"
-sct auxiliary sarcalnet-survey-converter -s <survey.json> [-d <product_acq_date>] -out <output_dir>
-```
-
-The product acquisition date can be provided to select the closest survey available, otherwise the latest survey is
-selected.
-
-## Query the SARCalNet Calibration Database
+### Query the SARCalNet Calibration Database
 
 The SARCalNet calibration database can be queried directly from SCT. Access requires a client ID and client secret,
 which can be supplied through the `SARCALNET_CLIENT_ID` and `SARCALNET_CLIENT_SECRET` environment variables or entered
@@ -66,7 +58,28 @@ before that date is selected; otherwise the latest available survey is used. The
 `<site_name>_targets_<survey_date>.csv` and is saved in the output directory (`-out`), defaulting to the current
 working directory.
 
-## Download of Ionospheric TEC Maps
+SARCalNet can be slow or unreachable depending on the network path. Requests are bounded to 20 seconds and retried up
+to 3 times on timeouts, connection failures, and transient server errors; when the service cannot be reached, the
+command exits with an error message instead of hanging. If it fails consistently, check the network connection, VPN or
+proxy settings.
+
+### Convert SARCalNet Calibration Site Survey .json
+
+This utility let the user convert a Calibration Site .json survey dataset downloaded from SARCalNet into a SCT compliant
+Point Target .csv file.
+
+```bash title="SARCalNet survey .json Converter"
+sct auxiliary sarcalnet convert -s <survey.json> [-d <product_acq_date>] -out <output_dir>
+```
+
+The product acquisition date can be provided to select the closest survey available, otherwise the latest survey is
+selected.
+
+## Atmospheric Products
+
+Utilities to download atmospheric delay products used to correct SAR acquisitions.
+
+### Download of Ionospheric TEC Maps
 
 This utility let the user download the Ionospheric TEC maps from the CDDIS repository using credentials.
 
@@ -74,7 +87,7 @@ This utility let the user download the Ionospheric TEC maps from the CDDIS repos
 sct auxiliary iono-downloader -d "date" -c "analysis_center" -e "authentication_cddis_email" -out "output_dir"
 ```
 
-## Download of Tropospheric VMF3 Products
+### Download of Tropospheric VMF3 Products
 
 This utility let the user download the Tropospheric VMF3 products from the VMF3 repository.
 
