@@ -8,7 +8,7 @@ tags:
 
 # Changelog
 
-## Unreleased
+## v3.3.0
 
 **Additional Features**
 
@@ -16,20 +16,15 @@ tags:
 - Added `sct.web_scraping.sarcalnet` module for SARCalNet database access and survey retrieval.
 - SARCalNet requests time out after 20 seconds and are retried up to 3 times on transient network failures.
 
-**Other Changes**
-
-- `sct auxiliary` commands are now listed in two help sections, _Calibration Sites_ and _Atmospheric Products_.
-- Moved `sct auxiliary sarcalnet-survey-converter` to `sct auxiliary sarcalnet convert`; the former command has been removed.
-
-## v3.2.2
-
 **Bug Fixing**
 
-- Fixing bug in calibration sites utilities
+- Fixing bug in calibration sites utilities.
 
 **Other Changes**
 
-- Restrict perseo dependencies to versions below the next major release to prevent incompatible changes
+- Restrict perseo dependencies to versions below the next major release to prevent incompatible changes.
+- `sct auxiliary` commands are now listed in two help sections, _Calibration Sites_ and _Atmospheric Products_.
+- Moved `sct auxiliary sarcalnet-survey-converter` to `sct auxiliary sarcalnet convert`; the former command has been removed.
 
 ## v3.2.1
 
